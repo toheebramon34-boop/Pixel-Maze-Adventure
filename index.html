@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Pixel Maze Adventure</title>
+  <style>
+    body { margin: 0; overflow: hidden; background: #000; font-family: 'Courier New', monospace; }
+    canvas { display: block; }
+    
+    #menu {
+      position: absolute;
+      top: 0; left: 0; width: 100%; height: 100%;
+      background: rgba(0, 0, 0, 0.85);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      color: #fff;
+      z-index: 100;
+    }
+    #title {
+      font-size: 4.5rem;
+      margin-bottom: 2rem;
+      text-shadow: 
+        4px 4px 0 #ff00ff,
+        -4px -4px 0 #00ffff;
+      letter-spacing: 8px;
+    }
+    button {
+      padding: 15px 40px;
+      font-size: 1.8rem;
+      background: #ff00ff;
+      color: white;
+      border: 4px solid #fff;
+      cursor: pointer;
+      margin: 10px;
+      font-family: inherit;
+      box-shadow: 0 0 0 6px #00ffff;
+      transition: all 0.2s;
+    }
+    button:hover {
+      background: #00ffff;
+      color: #000;
+      box-shadow: 0 0 0 6px #ff00ff;
+    }
+
+    #hud {
+      position: absolute;
+      top: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: white;
+      font-size: 2rem;
+      text-shadow: 2px 2px 4px black;
+      z-index: 10;
+      pointer-events: none;
+    }
+
+    #overlay {
+      position: absolute;
+      top: 0; left: 0; width: 100%; height: 100%;
+      background: rgba(0, 0, 0, 0.7);
+      display: none;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      color: white;
+      z-index: 200;
+    }
+    #overlay h1 {
+      font-size: 3.5rem;
+      margin-bottom: 30px;
+      text-shadow: 0 0 20px #ff00ff;
+    }
+  </style>
+</head>
+<body>
+  <div id="menu">
+    <div id="title">PIXEL MAZE</div>
+    <button id="startBtn">START GAME</button>
+  </div>
+
+  <div id="hud">LEVEL <span id="levelNum">1</span></div>
+
+  <div id="overlay">
+    <h1 id="winText">LEVEL COMPLETE!</h1>
+    <button id="playAgainBtn">PLAY AGAIN</button>
+    <button id="nextLevelBtn">NEXT LEVEL</button>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r134/three.min.js"></script>
+  <script>
+    // ==================== GAME SETUP ====================
+    let scene, camera, renderer;
+    let character, goal;
+    let walls = [];
+    let keys = {};
+    let moveSpeed = 0.15;
+    let currentLevel = 1;
+    let isGameRunning = false;
+
+    const levels = [
+      // Level 1
+      {
+        grid: [
+          [1,1,1,1,1,1,1,1],
+          [1,0,0,0,1,0,0,1],
+          [1,0,1,0,1,0,1,1],
+          [1,0,1,0,0,0,0,1],
+          [1,0,1,1,1,1,0,1],
+          [1,0,0,0,0,1,0,1],
+          [1,1,1,1,0,1,0,1],
+          [1,1,1,1,0,0,0,1]
+        ],
+        start: {x: 1, z: 1},
+        goal:  {x: 6, z: 6}
+      },
+      // Level 2 - More complex
+      {
+        grid: [
+          [1,1,1,1,1,1,1,1,1],
+          [1,0,0,1,0,0,0,0,1],
+          [1,0,1,1,0,1,1,0,1],
+          [1,0,0,0,0,1,0,0,1],
+          [1,1,1,1,1,1,0,1,1],
+          [1,0,0,0,1,0,0,0,1],
+          [1,0,1,0,1,0,1,0,1],
+          [1,0,1,0,0,0,1,0,1],
+          [1,1,1,1,1,1,1,1,1]
+        ],
+        start: {x: 1, z: 1},
+        goal:  {x: 7, z: 7}
+      },
+      // Level 3 - Hardest
+      {
+        grid: [
+          [1,1,1,1,1,1,1,1,1,1],
+          [1,0,0,0,1,0,0,0,0,1],
+          [1,0,1,0,1,0,1,1,0,1],
+          [1,0,1,0,0,0,0,1,0,1],
+          [1,0,1,1,1,1,0,1,0,1],
+          [1,0,0,0,0,1,0,0,0,1],
+          [1,1,1,0,1,1,1,1,0,1],
+          [1,0,0,0,1,0,0,0,0,1],
+          [1,0,1,1,1,0,1,1,1,1],
+          [1,1,1,1,1,0,0,0,0,1]
+        ],
+        start: {x: 1, z: 1},
+        goal:  {x: 8, z: 8}
+      }
+    ];
+
+    function initThree() {
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x222233);
+
+      camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+      camera.position.set(10, 12, 10);
+
+      renderer = new THREE.WebGLRenderer({ antialias: false });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      document.body.appendChild(renderer.domElement);
+
+      // Lighting
+      const ambient = new THREE.AmbientLight(0xffffff, 0.6);
+      scene.add(ambient);
+      const dirLight = new THREE.DirectionalLight(0xffeecc, 0.8);
+      dirLight.position.set(10, 20, 10);
+      scene.add(dirLight);
+    }
+
+    // Create voxel block
+    function createVoxel(x, z, color = 0x4488ff) {
+      const geometry = new THREE.BoxGeometry(1, 1, 1);
+      const material = new THREE.MeshLambertMaterial({ 
+        color: color,
+        flatShading: true 
+      });
+      const cube = new THREE.Mesh(geometry, material);
+      cube.position.set(x, 0.5, z);
+      cube.castShadow = true;
+      cube.receiveShadow = true;
+      scene.add(cube);
+      return cube;
+    }
+
+    function loadLevel(levelIndex) {
+      // Clear previous level
+      walls.forEach(w => scene.remove(w));
+      walls = [];
+      if (character) scene.remove(character);
+      if (goal) scene.remove(goal);
+
+      const level = levels[levelIndex - 1];
+      const grid = level.grid;
+
+      // Build maze
+      for (let z = 0; z < grid.length; z++) {
+        for (let x = 0; x < grid[z].length; x++) {
+          if (grid[z][x] === 1) {
+            const wall = createVoxel(x, z, 0x3366dd);
+            walls.push(wall);
+          }
+        }
+      }
+
+      // Floor
+      const floorGeo = new THREE.PlaneGeometry(grid[0].length, grid.length);
+      const floorMat = new THREE.MeshLambertMaterial({ color: 0x222222, flatShading: true });
+      const floor = new THREE.Mesh(floorGeo, floorMat);
+      floor.rotation.x = -Math.PI / 2;
+      floor.position.set((grid[0].length-1)/2, 0, (grid.length-1)/2);
+      scene.add(floor);
+
+      // Character (pixel-style cube with head)
+      const charGroup = new THREE.Group();
+      const body = new THREE.Mesh(
+        new THREE.BoxGeometry(0.6, 0.8, 0.6),
+        new THREE.MeshLambertMaterial({ color: 0xff3366, flatShading: true })
+      );
+      body.position.y = 0.4;
+      charGroup.add(body);
+
+      const head = new THREE.Mesh(
+        new THREE.BoxGeometry(0.4, 0.4, 0.4),
+        new THREE.MeshLambertMaterial({ color: 0xffdd88, flatShading: true })
+      );
+      head.position.set(0, 0.9, 0);
+      charGroup.add(head);
+
+      charGroup.position.set(level.start.x, 0.5, level.start.z);
+      scene.add(charGroup);
+      character = charGroup;
+
+      // Goal (glowing flag)
+      goal = new THREE.Group();
+      const pole = new THREE.Mesh(
+        new THREE.C
